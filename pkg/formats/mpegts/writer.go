@@ -123,9 +123,12 @@ func (w *Writer) Initialize() error {
 			track.PID = w.nextPID
 			w.nextPID++
 		}
-		es, _ := track.marshal()
+		es, err := track.marshal()
+		if err != nil {
+			return fmt.Errorf("track PID %d: %w", track.PID, err)
+		}
 
-		err := w.mux.AddElementaryStream(*es)
+		err = w.mux.AddElementaryStream(*es)
 		if err != nil {
 			return err
 		}

@@ -151,6 +151,18 @@ var audioDescriptorCases = []struct {
 		1,
 	},
 	{
+		"explicit mono with silence",
+		[]byte{0x81, 0x01, 0xFF, 0x40},
+		&substructs.OpusAudioDescriptor{
+			ChannelConfigCode:    0x81,
+			ExplicitChannelCount: 1,
+			MappingFamily:        255,
+			StreamCount:          1,
+			ChannelMapping:       []byte{1},
+		},
+		1,
+	},
+	{
 		// mapping_family=1, 6ch, 5.1 layout: stream_count=4, coupled=2, mapping={0,4,1,2,3,5}
 		//   bitsForStreamCountMinus1 = ceil(log2(6)) = 3 → encode 3 → 011
 		//   bitsForCoupled           = ceil(log2(5)) = 3 → encode 2 → 010
@@ -168,6 +180,19 @@ var audioDescriptorCases = []struct {
 			ChannelMapping:       []byte{0, 4, 1, 2, 3, 5},
 		},
 		6,
+	},
+	{
+		// Two streams and no coupling: each mapping uses two bits, and 3 signals silence.
+		"explicit mapping with silence",
+		[]byte{0x81, 0x02, 0xFF, 0x86},
+		&substructs.OpusAudioDescriptor{
+			ChannelConfigCode:    0x81,
+			ExplicitChannelCount: 2,
+			MappingFamily:        255,
+			StreamCount:          2,
+			ChannelMapping:       []byte{0, 3},
+		},
+		2,
 	},
 	{
 		// mapping_family=255, 3ch application-defined: stream_count=3, coupled=0, mapping={0,1,2}
@@ -207,6 +232,56 @@ func TestOpusAudioDescriptorMarshal(t *testing.T) {
 			enc, err := ca.desc.Marshal()
 			require.NoError(t, err)
 			require.Equal(t, ca.enc, enc)
+		})
+	}
+}
+
+func TestOpusAudioDescriptorMarshalInvalidMapping(t *testing.T) {
+	desc := substructs.OpusAudioDescriptor{
+		ChannelConfigCode:    0x81,
+		ExplicitChannelCount: 2,
+		MappingFamily:        1,
+		StreamCount:          2,
+		ChannelMapping:       []byte{0},
+	}
+
+	enc, err := desc.Marshal()
+	require.EqualError(t, err, "invalid Opus channel mapping length: 1, expected 2")
+	require.Nil(t, enc)
+}
+
+func TestOpusAudioDescriptorInvalidMapping(t *testing.T) {
+	for _, ca := range []struct {
+		name string
+		enc  []byte
+		err  string
+	}{
+		{
+			"too many streams for the output channel count",
+			[]byte{0x81, 0x03, 0xFF, 0xC0, 0x00},
+			"stream_count exceeds channel_count",
+		},
+		{
+			"too many coupled streams for the stream count",
+			[]byte{0x81, 0x02, 0xFF, 0xE0, 0x00},
+			"coupled_stream_count exceeds stream_count",
+		},
+		{
+			"mapping index is neither a coded channel nor silence",
+			[]byte{0x81, 0x02, 0xFF, 0x84},
+			"invalid channel_mapping entry: 2",
+		},
+		{
+			// 128 coupled streams require nine bits per mapping entry. The first entry
+			// is 511 (silence), which is not representable in ChannelMapping.
+			"mapping entry does not fit in a byte",
+			append([]byte{0x81, 0x80, 0xFF, 0xFF, 0x01, 0xFF}, make([]byte, 143)...),
+			"unsupported channel_mapping entry: 511 does not fit in a byte",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			var desc substructs.OpusAudioDescriptor
+			require.EqualError(t, desc.Unmarshal(ca.enc), ca.err)
 		})
 	}
 }

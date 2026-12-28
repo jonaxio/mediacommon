@@ -3,6 +3,7 @@ package mpegts
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 
 	"github.com/asticode/go-astits"
 
@@ -506,13 +507,24 @@ func (t Track) marshal() (*astits.PMTElementaryStream, error) {
 
 	case *codecs.Opus:
 		desc := c.Desc
-		if desc == nil {
+		if desc == nil && c.ChannelCount != 0 {
 			desc = &substructs.OpusAudioDescriptor{
 				ChannelConfigCode: uint8(c.ChannelCount), //nolint:staticcheck
 			}
 		}
 
-		enc, _ := desc.Marshal()
+		if desc == nil {
+			return nil, fmt.Errorf("missing Opus audio descriptor")
+		}
+
+		enc, err := desc.Marshal()
+		if err != nil {
+			return nil, err
+		}
+
+		if len(enc) > math.MaxUint8-1 {
+			return nil, fmt.Errorf("encoded Opus audio descriptor exceeds %d bytes", math.MaxUint8-1)
+		}
 
 		es = &astits.PMTElementaryStream{
 			ElementaryPID: t.PID,
@@ -544,6 +556,14 @@ func (t Track) marshal() (*astits.PMTElementaryStream, error) {
 		}
 
 	case *codecs.SMPTE302M:
+		if c.BitDepth != 16 && c.BitDepth != 20 && c.BitDepth != 24 {
+			return nil, fmt.Errorf("invalid SMPTE 302M bit depth: %d", c.BitDepth)
+		}
+
+		if c.ChannelCount != 2 && c.ChannelCount != 4 && c.ChannelCount != 6 && c.ChannelCount != 8 {
+			return nil, fmt.Errorf("invalid SMPTE 302M channel count: %d", c.ChannelCount)
+		}
+
 		es = &astits.PMTElementaryStream{
 			ElementaryPID: t.PID,
 			StreamType:    astits.StreamTypePrivateData,
@@ -573,9 +593,8 @@ func (t Track) marshal() (*astits.PMTElementaryStream, error) {
 					AC3: &astits.DescriptorAC3{
 						HasComponentType: true,
 						ComponentType:    ac3ComponentType(c.ChannelCount, true),
-						// BSID for standard AC-3 (not E-AC-3)
-						HasBSID: true,
-						BSID:    8,
+						HasBSID:          true,
+						BSID:             8,
 					},
 				},
 			},
@@ -594,9 +613,8 @@ func (t Track) marshal() (*astits.PMTElementaryStream, error) {
 					EnhancedAC3: &astits.DescriptorEnhancedAC3{
 						HasComponentType: true,
 						ComponentType:    eac3ComponentType(c.ChannelCount, true),
-						// BSID=16 indicates E-AC-3
-						HasBSID: true,
-						BSID:    16,
+						HasBSID:          true,
+						BSID:             16,
 					},
 				},
 			},
@@ -688,6 +706,16 @@ func (t Track) marshal() (*astits.PMTElementaryStream, error) {
 		}
 
 	case *codecs.DVBSubtitle:
+		if len(c.Items) < 1 || len(c.Items) > 31 {
+			return nil, fmt.Errorf("invalid DVB subtitle item count: %d", len(c.Items))
+		}
+
+		for i, item := range c.Items {
+			if item == nil {
+				return nil, fmt.Errorf("nil DVB subtitle item at index %d", i)
+			}
+		}
+
 		es = &astits.PMTElementaryStream{
 			ElementaryPID: t.PID,
 			StreamType:    astits.StreamTypePrivateData,
