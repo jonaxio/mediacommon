@@ -179,7 +179,14 @@ func findAC3Parameters(dem *robustDemuxer, pid uint16) (int, int, error) {
 			return 0, 0, fmt.Errorf("invalid AC-3 frame: %w", err)
 		}
 
-		return syncInfo.SampleRate(), bsi.ChannelCount(), nil
+		sampleRate, err := ac3.SampleRate(syncInfo.Fscod)
+		if err != nil {
+			return 0, 0, err
+		}
+
+		channelCount := ac3.ChannelCount(bsi.Acmod, bsi.LfeOn)
+
+		return sampleRate, channelCount, nil
 	}
 }
 
@@ -200,7 +207,17 @@ func findEAC3Parameters(dem *robustDemuxer, pid uint16) (int, int, error) {
 			return 0, 0, fmt.Errorf("invalid E-AC-3 frame: %w", err)
 		}
 
-		return syncInfo.SampleRate(), syncInfo.ChannelCount(), nil
+		channelCount, err := eac3.ChannelCount(syncInfo.Acmod, syncInfo.Lfeon, 0)
+		if err != nil {
+			return 0, 0, err
+		}
+
+		sampleRate, err := eac3.SampleRate(syncInfo.Fscod, syncInfo.Fscod2)
+		if err != nil {
+			return 0, 0, err
+		}
+
+		return sampleRate, channelCount, nil
 	}
 }
 

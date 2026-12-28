@@ -536,7 +536,7 @@ func (h *SequenceHeader) Unmarshal(buf []byte) error {
 		return err
 	}
 
-	err = bits.HasSpace(buf, pos, 1)
+	err = bits.HasSpace(buf, pos, 2)
 	if err != nil {
 		return err
 	}

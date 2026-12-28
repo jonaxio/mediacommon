@@ -28,7 +28,7 @@ type InitTrack struct {
 	// it defaults to 1MB for video tracks, 128k for audio tracks.
 	MaxBitrate uint32
 
-	// codec.
+	// Codec parameters.
 	Codec codecs.Codec
 }
 
