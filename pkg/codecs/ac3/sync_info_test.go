@@ -333,14 +333,16 @@ func FuzzSyncInfoUnmarshal(f *testing.F) {
 		f.Add(ca.enc)
 	}
 
-	f.Fuzz(func(_ *testing.T, b []byte) {
+	f.Fuzz(func(t *testing.T, b []byte) {
 		var syncInfo ac3.SyncInfo
 		err := syncInfo.Unmarshal(b)
 		if err != nil {
 			return
 		}
 
-		syncInfo.FrameSize()
-		syncInfo.SampleRate() //nolint:staticcheck
+		require.Positive(t, syncInfo.FrameSize())
+		sampleRate, err := ac3.SampleRate(syncInfo.Fscod)
+		require.NoError(t, err)
+		require.Positive(t, sampleRate)
 	})
 }
